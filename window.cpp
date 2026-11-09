@@ -1,161 +1,56 @@
 #include "window.h"
 
-#include <QLabel>
+window::window(QWidget *parent) : QMainWindow(parent) {
+    QWidget *centralWidget = new QWidget(this);
+    setCentralWidget(centralWidget);
 
-constexpr std::array<GLfloat, 21u> vertices = {
-    0.0f, 0.5f, 1.f,  0.f,  0.f,   0.5f, 1.0f, -0.5f, -0.5f, 0.f,  1.f,
-    0.f,  0.0f, 0.0f, 0.5f, -0.5f, 0.f,  0.f,  1.f,   1.0f,  0.0f,
-};
+    QVBoxLayout *mainLayout = new QVBoxLayout(centralWidget);
 
-constexpr std::array<GLuint, 3u> indices = {0, 1, 2};
+    m_glWidget = new FractalWidget(this);
+    mainLayout->addWidget(m_glWidget, 1);
 
-Window::Window()
-{
-    // Add label for FPS
-    auto* fpsLabel = new QLabel("FPS: 0", this);
-    fpsLabel->setStyleSheet("QLabel { color: white; }");
-    fpsLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-    fpsLabel->adjustSize();
-    fpsLabel->move(0, 0);
-    fpsLabel->raise();
+    QHBoxLayout *controlsLayout = new QHBoxLayout();
 
-    connect(this, &Window::fpsUpdated, [fpsLabel](double fps) {
-        fpsLabel->setText(QString("FPS: %1").arg(fps, 0, 'f', 0));
-        fpsLabel->adjustSize();
-    });
+    QVBoxLayout *iterLayout = new QVBoxLayout();
+    m_iterationsLabel = new QLabel("Iterations: 5", this);
+    m_iterationsSlider = new QSlider(Qt::Horizontal, this);
+    m_iterationsSlider->setRange(1, 10);
+    m_iterationsSlider->setValue(5);
+    iterLayout->addWidget(m_iterationsLabel);
+    iterLayout->addWidget(m_iterationsSlider);
+    controlsLayout->addLayout(iterLayout);
+
+    QVBoxLayout *ratioLayout = new QVBoxLayout();
+    m_ratioLabel = new QLabel("Ratio: 0.33", this);
+    m_ratioSlider = new QSlider(Qt::Horizontal, this);
+    m_ratioSlider->setRange(10, 50);
+    m_ratioSlider->setValue(33);
+    ratioLayout->addWidget(m_ratioLabel);
+    ratioLayout->addWidget(m_ratioSlider);
+    controlsLayout->addLayout(ratioLayout);
+
+    m_fpsLabel = new QLabel("FPS: 0.0", this);
+    m_fpsLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    controlsLayout->addWidget(m_fpsLabel);
+
+    mainLayout->addLayout(controlsLayout);
+
+    connect(m_iterationsSlider, &QSlider::valueChanged, this, &window::onIterationsChanged);
+    connect(m_ratioSlider, &QSlider::valueChanged, this, &window::onRatioChanged);
+    connect(m_glWidget, &FractalWidget::fpsUpdated, this, &window::onFpsUpdated);
 }
 
-Window::~Window()
-{
-    texture_.reset();
-    program_.reset();
+void window::onFpsUpdated(double fps) {
+    m_fpsLabel->setText(QString("FPS: %1").arg(fps, 0, 'f', 1));
 }
 
-void Window::onInit()
-{
-    // Configure shaders
-    program_ = std::make_unique<QOpenGLShaderProgram>(this);
-    program_->addShaderFromSourceFile(QOpenGLShader::Vertex, ":/shaders/template.vs");
-    program_->addShaderFromSourceFile(QOpenGLShader::Fragment, ":/shaders/template.fs");
-    if (!program_->link()) {
-        qDebug() << "Ошибка линковки:" << program_->log();
-    }
-    program_->bind();
-
-    // Configure textures
-    texture_ = std::make_unique<QOpenGLTexture>(QImage(":/textures/cat.jpg"));
-    texture_->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
-    texture_->setWrapMode(QOpenGLTexture::WrapMode::Repeat);
-    program_->setUniformValue("tex_2d", 0);
-
-    // Configure uniforms
-    mvpUniform_ = program_->uniformLocation("mvp");
-    colorUniform_ = program_->uniformLocation("color");
-    program_->setUniformValue(colorUniform_, QColor::fromHsv(0, 0, 255));
-
-    // Create VAO object
-    vao_.create();
-    vao_.bind();
-
-    // Create VBO
-    vbo_.create();
-    vbo_.bind();
-    vbo_.setUsagePattern(QOpenGLBuffer::StaticDraw);
-    vbo_.allocate(vertices.data(), static_cast<int>(vertices.size() * sizeof(GLfloat)));
-
-    // Create IBO
-    ibo_.create();
-    ibo_.bind();
-    ibo_.setUsagePattern(QOpenGLBuffer::StaticDraw);
-    ibo_.allocate(indices.data(), static_cast<int>(indices.size() * sizeof(GLuint)));
-
-    // Bind attributes
-    program_->enableAttributeArray(0);
-    program_->setAttributeBuffer(0, GL_FLOAT, 0, 2, static_cast<int>(7 * sizeof(GLfloat)));
-
-    program_->enableAttributeArray(1);
-    program_->setAttributeBuffer(1,
-                                 GL_FLOAT,
-                                 static_cast<int>(2 * sizeof(GLfloat)),
-                                 3,
-                                 static_cast<int>(7 * sizeof(GLfloat)));
-
-    program_->enableAttributeArray(2);
-    program_->setAttributeBuffer(2,
-                                 GL_FLOAT,
-                                 static_cast<int>(5 * sizeof(GLfloat)),
-                                 2,
-                                 static_cast<int>(7 * sizeof(GLfloat)));
-
-    // Release all
-    program_->release();
-
-    vao_.release();
-    vbo_.release();
-    ibo_.release();
-
-    // Start timer for animation (if needed)
-    timer_.start();
-
-    // Еnable depth test and face culling
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_CULL_FACE);
-
-    // Clear all FBO buffers
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+void window::onIterationsChanged(int value) {
+    m_iterationsLabel->setText(QString("Iterations: %1").arg(value));
+    m_glWidget->setIterations(value);
 }
 
-void Window::onRender()
-{
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-    // Calculate MVP matrix
-    model_.setToIdentity();
-    model_.translate(0, 0, -1.5);
-    view_.setToIdentity();
-    const auto mvp = projection_ * view_ * model_;
-
-    // Bind shader program
-    program_->bind();
-
-    // Update uniform values
-    program_->setUniformValue(mvpUniform_, mvp);
-
-    if (animated_ && сolorAnimated_) {
-        const float dt = timer_.restart() / 1000.0f;
-        hue_ = std::fmod(hue_ + dt * (60.0f / 360.0f), 1.0f);
-        program_->setUniformValue(colorUniform_, QColor::fromHsvF(hue_, 1.0, 1.0));
-    }
-
-    // Add textures
-    glActiveTexture(GL_TEXTURE0);
-    texture_->bind();
-
-    // Bind VAO
-    vao_.bind();
-
-    // Draw
-    glDrawElements(GL_TRIANGLES, 3, GL_UNSIGNED_INT, nullptr);
-
-    // Release all
-    vao_.release();
-    program_->release();
-    texture_->release();
-
-    if (animated_)
-        update();
-}
-
-void Window::onResize(const size_t width, const size_t height)
-{
-    // Configure viewport
-    glViewport(0, 0, static_cast<GLint>(width), static_cast<GLint>(height));
-
-    // Configure matrix
-    const auto aspect = static_cast<float>(width) / static_cast<float>(height);
-    const auto zNear = 0.1f;
-    const auto zFar = 100.0f;
-    const auto fov = 60.0f;
-    projection_.setToIdentity();
-    projection_.perspective(fov, aspect, zNear, zFar);
+void window::onRatioChanged(int value) {
+    float ratio = value / 100.0f;
+    m_ratioLabel->setText(QString("Ratio: %1").arg(ratio, 0, 'f', 2));
+    m_glWidget->setRatio(ratio);
 }

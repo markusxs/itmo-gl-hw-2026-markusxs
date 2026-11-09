@@ -12,18 +12,18 @@ find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets OpenGLWidgets)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets OpenGLWidgets)
 
 set(PROJECT_SOURCES
-        main.cpp
-        window.cpp
-        window.h
-        textures/cat.jpg
+    main.cpp
+    window.cpp
+    window.h
+    FractalWidget.cpp
+    FractalWidget.h
 )
 
 add_executable(itmo-gl-hw-2026
     ${PROJECT_SOURCES}
-    resources.qrc
-    shaders/template.fs
-    shaders/template.vs
-    openglwidget.h openglwidget.cpp
 )
 
-target_link_libraries(itmo-gl-hw-2026 PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::OpenGLWidgets)
+target_link_libraries(itmo-gl-hw-2026 PRIVATE
+    Qt${QT_VERSION_MAJOR}::Widgets
+    Qt${QT_VERSION_MAJOR}::OpenGLWidgets
+)
