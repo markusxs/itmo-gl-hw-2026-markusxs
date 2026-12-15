@@ -1,44 +1,28 @@
 #pragma once
 
-#include "openglwidget.h"
+#include <QMainWindow>
+#include <QSlider>
+#include <QLabel>
+#include <QVBoxLayout>
+#include <QHBoxLayout>
+#include "FractalWidget.h"
 
-#include <QElapsedTimer>
-#include <QOpenGLBuffer>
-#include <QOpenGLShaderProgram>
-#include <QOpenGLTexture>
-#include <QOpenGLVertexArrayObject>
-#include <QWindow>
-
-class Window : public OpenGLWidget
-{
+class window : public QMainWindow {
     Q_OBJECT
 
 public:
-    Window();
-    ~Window();
+    explicit window (QWidget *parent = nullptr);
 
-    void onInit() override;
-    void onRender() override;
-    void onResize(size_t width, size_t height) override;
+private slots:
+    void onFpsUpdated(double fps);
+    void onIterationsChanged(int value);
+    void onRatioChanged(int value);
 
 private:
-    QElapsedTimer timer_;
-    GLint colorUniform_ = -1;
-    float hue_ = 0;
-
-    GLint mvpUniform_ = -1;
-
-    QMatrix4x4 model_;
-    QMatrix4x4 view_;
-    QMatrix4x4 projection_;
-
-    QOpenGLBuffer vbo_{QOpenGLBuffer::Type::VertexBuffer};
-    QOpenGLBuffer ibo_{QOpenGLBuffer::Type::IndexBuffer};
-    QOpenGLVertexArrayObject vao_;
-
-    std::unique_ptr<QOpenGLTexture> texture_;
-    std::unique_ptr<QOpenGLShaderProgram> program_;
-
-    bool animated_ = true;
-    bool сolorAnimated_ = animated_;
+    FractalWidget *m_glWidget;
+    QLabel *m_fpsLabel;
+    QSlider *m_iterationsSlider;
+    QSlider *m_ratioSlider;
+    QLabel *m_iterationsLabel;
+    QLabel *m_ratioLabel;
 };
