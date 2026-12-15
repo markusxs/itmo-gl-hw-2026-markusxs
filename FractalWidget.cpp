@@ -15,6 +15,9 @@ FractalWidget::FractalWidget(QWidget *parent)
     m_frameCount(0)
 {
     m_timer.start();
+    m_renderTimer = new QTimer(this);
+    connect(m_renderTimer, &QTimer::timeout, this, QOverload<>::of(&QWidget::update));
+    m_renderTimer->start(16);
 }
 
 FractalWidget::~FractalWidget() {
@@ -23,6 +26,7 @@ FractalWidget::~FractalWidget() {
     m_ebo.destroy();
     m_vao.destroy();
     doneCurrent();
+    m_renderTimer->stop();
 }
 
 void FractalWidget::setIterations(int iterations) {
@@ -38,74 +42,12 @@ void FractalWidget::setRatio(float ratio) {
 void FractalWidget::initializeGL() {
     initializeOpenGLFunctions();
 
-    const char *vertexShaderSource = R"(
-        #version 330 core
-        layout(location = 0) in vec2 aPos;
-        out vec2 vCoord;
-        void main() {
-            vCoord = aPos;
-            gl_Position = vec4(aPos, 0.0, 1.0);
-        }
-    )";
-
-    const char *fragmentShaderSource = R"(
-        #version 330 core
-        in vec2 vCoord;
-        out vec4 FragColor;
-
-        uniform vec2 u_offset;
-        uniform float u_scale;
-        uniform int u_iterations;
-        uniform float u_ratio;
-
-        void main() {
-            vec2 worldPos = (vCoord - u_offset) / u_scale;
-            vec2 p = worldPos + vec2(0.5);
-
-            vec2 current = p;
-            int removed_at = u_iterations;
-
-            for (int i = 0; i < u_iterations; i++) {
-                float left_bound = (1.0 - u_ratio) / 2.0;
-                float right_bound = (1.0 + u_ratio) / 2.0;
-
-                bool x_removed = (current.x > left_bound && current.x < right_bound);
-                bool y_removed = (current.y > left_bound && current.y < right_bound);
-
-                if (x_removed || y_removed) {
-                    removed_at = i;
-                    break;
-                }
-
-                if (current.x < 0.5) {
-                    current.x = current.x / left_bound;
-                } else {
-                    current.x = (current.x - right_bound) / left_bound;
-                }
-
-                if (current.y < 0.5) {
-                    current.y = current.y / left_bound;
-                } else {
-                    current.y = (current.y - right_bound) / left_bound;
-                }
-            }
-
-            if (removed_at == u_iterations) {
-                FragColor = vec4(0.1, 0.8, 0.9, 1.0);
-            } else {
-                float t = float(removed_at) / float(u_iterations);
-                FragColor = vec4(t * 0.2, t * 0.1, t * 0.3, 1.0);
-            }
-        }
-    )";
-
-
-    if (!m_program.addShaderFromSourceCode(QOpenGLShader::Vertex, vertexShaderSource)) {
+    if (!m_program.addShaderFromSourceFile(QOpenGLShader::Vertex, ":/shaders/vertex.vs")) {
         qCritical() << "Vertex shader compilation failed:" << m_program.log();
         return;
     }
 
-    if (!m_program.addShaderFromSourceCode(QOpenGLShader::Fragment, fragmentShaderSource)) {
+    if (!m_program.addShaderFromSourceFile(QOpenGLShader::Fragment, ":/shaders/fragment.fs")) {
         qCritical() << "Fragment shader compilation failed:" << m_program.log();
         return;
     }
@@ -179,21 +121,16 @@ void FractalWidget::paintGL() {
 
     glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, 0);
 
-    GLenum err = glGetError();
-    if (err != GL_NO_ERROR) {
-        qWarning() << "OpenGL error:" << err;
-    }
-
     m_vao.release();
     m_program.release();
 
-    m_frameCount++;
-    qint64 elapsed = m_timer.elapsed();
-    if (elapsed >= 1000) {
-        double fps = (m_frameCount * 1000.0) / elapsed;
-        emit fpsUpdated(fps);
+    ++m_frameCount;
+
+    if (m_timer.elapsed() >= 1000) {
+        const double elapsedSeconds = m_timer.restart() / 1000.0;
+        double current_fps = m_frameCount / elapsedSeconds;
         m_frameCount = 0;
-        m_timer.restart();
+        emit fpsUpdated(current_fps);
     }
 }
 
@@ -212,8 +149,8 @@ void FractalWidget::mouseMoveEvent(QMouseEvent *event) {
         float dx = (2.0f * delta.x()) / width();
         float dy = -(2.0f * delta.y()) / height();
 
-        m_offset.setX(m_offset.x() + dx * m_scale);
-        m_offset.setY(m_offset.y() + dy * m_scale);
+        m_offset.setX(m_offset.x() + dx);
+        m_offset.setY(m_offset.y() + dy);
 
         update();
     }

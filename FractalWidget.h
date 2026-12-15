@@ -9,6 +9,7 @@
 #include <QWheelEvent>
 #include <QElapsedTimer>
 #include <QVector2D>
+#include <QTimer>
 #include <QPoint>
 
 class FractalWidget : public QOpenGLWidget, protected QOpenGLFunctions_3_3_Core {
@@ -49,4 +50,6 @@ private:
 
     QElapsedTimer m_timer;
     int m_frameCount;
+
+    QTimer *m_renderTimer;
 };

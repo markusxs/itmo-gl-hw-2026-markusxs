@@ -17,6 +17,7 @@ set(PROJECT_SOURCES
     window.h
     FractalWidget.cpp
     FractalWidget.h
+    resources.qrc
 )
 
 add_executable(itmo-gl-hw-2026
