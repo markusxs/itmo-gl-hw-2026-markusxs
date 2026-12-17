@@ -1,7 +1,15 @@
 <RCC>
     <qresource prefix="/">
-        <file>shaders/template.fs</file>
-        <file>shaders/template.vs</file>
-        <file>textures/cat.jpg</file>
+        <file>models/christmas_village.glb</file>
+        <file>models/coliseum.glb</file>
+        <file>models/portal_gun.glb</file>
+        <file>shaders/fullscreen.vs</file>
+        <file>shaders/gbuffer.vs</file>
+        <file>shaders/gbuffer.fs</file>
+        <file>shaders/ssao.fs</file>
+        <file>shaders/ssao.vs</file>
+        <file>shaders/ssao_blur.fs</file>
+        <file>shaders/lighting.fs</file>
+        <file>shaders/ssao_display.fs</file>
     </qresource>
 </RCC>

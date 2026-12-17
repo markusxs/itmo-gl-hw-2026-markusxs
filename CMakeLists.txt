@@ -11,19 +11,29 @@ set(CMAKE_AUTORCC ON)
 find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Widgets OpenGLWidgets)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Widgets OpenGLWidgets)
 
-set(PROJECT_SOURCES
-        main.cpp
-        window.cpp
-        window.h
-        textures/cat.jpg
-)
-
 add_executable(itmo-gl-hw-2026
-    ${PROJECT_SOURCES}
+    main.cpp
+    window.cpp
+    window.h
+    openglwidget.cpp
+    openglwidget.h
     resources.qrc
-    shaders/template.fs
-    shaders/template.vs
-    openglwidget.h openglwidget.cpp
+    models/christmas_village.glb
+    models/coliseum.glb
+    models/portal_gun.glb
+    shaders/gbuffer.vs
+    shaders/gbuffer.fs
+    shaders/fullscreen.vs
+    shaders/ssao.fs
+    shaders/ssao.vs
+    shaders/ssao_blur.fs
+    shaders/lighting.fs
+    shaders/ssao_display.fs
 )
 
-target_link_libraries(itmo-gl-hw-2026 PRIVATE Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::OpenGLWidgets)
+add_subdirectory(gltfloader)
+target_link_libraries(itmo-gl-hw-2026 PRIVATE
+    Qt${QT_VERSION_MAJOR}::Widgets
+    Qt${QT_VERSION_MAJOR}::OpenGLWidgets
+    gltfloader
+)

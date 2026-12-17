@@ -1,161 +1,79 @@
 #include "window.h"
 
-#include <QLabel>
-
-constexpr std::array<GLfloat, 21u> vertices = {
-    0.0f, 0.5f, 1.f,  0.f,  0.f,   0.5f, 1.0f, -0.5f, -0.5f, 0.f,  1.f,
-    0.f,  0.0f, 0.0f, 0.5f, -0.5f, 0.f,  0.f,  1.f,   1.0f,  0.0f,
-};
-
-constexpr std::array<GLuint, 3u> indices = {0, 1, 2};
-
-Window::Window()
+Window::Window(QWidget *parent)
+    : QMainWindow(parent)
 {
-    // Add label for FPS
-    auto* fpsLabel = new QLabel("FPS: 0", this);
-    fpsLabel->setStyleSheet("QLabel { color: white; }");
-    fpsLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-    fpsLabel->adjustSize();
-    fpsLabel->move(0, 0);
-    fpsLabel->raise();
+    setWindowTitle("ITMO GL HW 2026: Morphing and SSAO");
+    resize(1024, 768);
 
-    connect(this, &Window::fpsUpdated, [fpsLabel](double fps) {
-        fpsLabel->setText(QString("FPS: %1").arg(fps, 0, 'f', 0));
-        fpsLabel->adjustSize();
-    });
-}
+    auto *centralWidget = new QWidget(this);
+    auto *mainLayout = new QHBoxLayout(centralWidget);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+    mainLayout->setSpacing(6);
+    glWidget = new OpenGLWidget(centralWidget);
+    mainLayout->addWidget(glWidget, 3);
 
-Window::~Window()
-{
-    texture_.reset();
-    program_.reset();
-}
+    auto *controlPanel = new QWidget(centralWidget);
+    controlPanel->setFixedWidth(250);
+    auto *layout = new QVBoxLayout(controlPanel);
 
-void Window::onInit()
-{
-    // Configure shaders
-    program_ = std::make_unique<QOpenGLShaderProgram>(this);
-    program_->addShaderFromSourceFile(QOpenGLShader::Vertex, ":/shaders/template.vs");
-    program_->addShaderFromSourceFile(QOpenGLShader::Fragment, ":/shaders/template.fs");
-    if (!program_->link()) {
-        qDebug() << "Ошибка линковки:" << program_->log();
-    }
-    program_->bind();
+    const auto addSlider = [this, layout](const QString &title, int minimum, int maximum,
+                                           int initialValue, auto slot) {
+        auto *label = new QLabel(title, layout->parentWidget());
+        auto *slider = new QSlider(Qt::Horizontal, layout->parentWidget());
+        slider->setRange(minimum, maximum);
+        slider->setValue(initialValue);
+        connect(slider, &QSlider::valueChanged, this, slot);
+        layout->addWidget(label);
+        layout->addWidget(slider);
+        return slider;
+    };
 
-    // Configure textures
-    texture_ = std::make_unique<QOpenGLTexture>(QImage(":/textures/cat.jpg"));
-    texture_->setMinMagFilters(QOpenGLTexture::Linear, QOpenGLTexture::Linear);
-    texture_->setWrapMode(QOpenGLTexture::WrapMode::Repeat);
-    program_->setUniformValue("tex_2d", 0);
+    const auto addFloatSlider = [this, layout](const QString &title, int minimum, int maximum,
+                                                int initialValue, float scale, auto slot) {
+        auto *label = new QLabel(title, layout->parentWidget());
+        auto *slider = new QSlider(Qt::Horizontal, layout->parentWidget());
+        slider->setRange(minimum, maximum);
+        slider->setValue(initialValue);
+        connect(slider, &QSlider::valueChanged, this,
+                [slot, scale](int value) { slot(value * scale); });
+        layout->addWidget(label);
+        layout->addWidget(slider);
+        return slider;
+    };
 
-    // Configure uniforms
-    mvpUniform_ = program_->uniformLocation("mvp");
-    colorUniform_ = program_->uniformLocation("color");
-    program_->setUniformValue(colorUniform_, QColor::fromHsv(0, 0, 255));
+    morphSlider = addSlider("Morph factor", 0, 100, 0,
+                            [this](int value) { glWidget->setMorphFactor(value / 100.0f); });
 
-    // Create VAO object
-    vao_.create();
-    vao_.bind();
+    layout->addSpacing(16);
+    layout->addWidget(new QLabel("<b>SSAO</b>", controlPanel));
+    sampleSlider = addSlider("Sample count", 8, 64, 32,
+                             [this](int value) { glWidget->setSampleCount(value); });
+    blurSlider = addSlider("Filter radius", 0, 5, 2,
+                           [this](int value) { glWidget->setBlurRadius(value); });
 
-    // Create VBO
-    vbo_.create();
-    vbo_.bind();
-    vbo_.setUsagePattern(QOpenGLBuffer::StaticDraw);
-    vbo_.allocate(vertices.data(), static_cast<int>(vertices.size() * sizeof(GLfloat)));
+    layout->addSpacing(16);
+    layout->addWidget(new QLabel("<b>Lighting</b>", controlPanel));
+    dirLightSlider = addFloatSlider("Directional intensity", 0, 20, 10, 0.1f,
+                                    [this](float value) {
+                                        glWidget->setDirLightIntensity(value);
+                                    });
+    spotLightSlider = addFloatSlider("Spotlight intensity", 0, 30, 15, 0.1f,
+                                     [this](float value) {
+                                         glWidget->setSpotLightIntensity(value);
+                                     });
+    spotCutOffSlider = addSlider("Spotlight angle", 5, 45, 12,
+                                 [this](int value) {
+                                     glWidget->setSpotLightCutOff(static_cast<float>(value));
+                                 });
 
-    // Create IBO
-    ibo_.create();
-    ibo_.bind();
-    ibo_.setUsagePattern(QOpenGLBuffer::StaticDraw);
-    ibo_.allocate(indices.data(), static_cast<int>(indices.size() * sizeof(GLuint)));
+    layout->addSpacing(16);
+    ssaoCheckBox = new QCheckBox("Show SSAO buffer", controlPanel);
+    connect(ssaoCheckBox, &QCheckBox::toggled, this,
+            [this](bool enabled) { glWidget->setShowSsaoBuffer(enabled); });
+    layout->addWidget(ssaoCheckBox);
+    layout->addStretch();
 
-    // Bind attributes
-    program_->enableAttributeArray(0);
-    program_->setAttributeBuffer(0, GL_FLOAT, 0, 2, static_cast<int>(7 * sizeof(GLfloat)));
-
-    program_->enableAttributeArray(1);
-    program_->setAttributeBuffer(1,
-                                 GL_FLOAT,
-                                 static_cast<int>(2 * sizeof(GLfloat)),
-                                 3,
-                                 static_cast<int>(7 * sizeof(GLfloat)));
-
-    program_->enableAttributeArray(2);
-    program_->setAttributeBuffer(2,
-                                 GL_FLOAT,
-                                 static_cast<int>(5 * sizeof(GLfloat)),
-                                 2,
-                                 static_cast<int>(7 * sizeof(GLfloat)));
-
-    // Release all
-    program_->release();
-
-    vao_.release();
-    vbo_.release();
-    ibo_.release();
-
-    // Start timer for animation (if needed)
-    timer_.start();
-
-    // Еnable depth test and face culling
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_CULL_FACE);
-
-    // Clear all FBO buffers
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-}
-
-void Window::onRender()
-{
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-    // Calculate MVP matrix
-    model_.setToIdentity();
-    model_.translate(0, 0, -1.5);
-    view_.setToIdentity();
-    const auto mvp = projection_ * view_ * model_;
-
-    // Bind shader program
-    program_->bind();
-
-    // Update uniform values
-    program_->setUniformValue(mvpUniform_, mvp);
-
-    if (animated_ && сolorAnimated_) {
-        const float dt = timer_.restart() / 1000.0f;
-        hue_ = std::fmod(hue_ + dt * (60.0f / 360.0f), 1.0f);
-        program_->setUniformValue(colorUniform_, QColor::fromHsvF(hue_, 1.0, 1.0));
-    }
-
-    // Add textures
-    glActiveTexture(GL_TEXTURE0);
-    texture_->bind();
-
-    // Bind VAO
-    vao_.bind();
-
-    // Draw
-    glDrawElements(GL_TRIANGLES, 3, GL_UNSIGNED_INT, nullptr);
-
-    // Release all
-    vao_.release();
-    program_->release();
-    texture_->release();
-
-    if (animated_)
-        update();
-}
-
-void Window::onResize(const size_t width, const size_t height)
-{
-    // Configure viewport
-    glViewport(0, 0, static_cast<GLint>(width), static_cast<GLint>(height));
-
-    // Configure matrix
-    const auto aspect = static_cast<float>(width) / static_cast<float>(height);
-    const auto zNear = 0.1f;
-    const auto zFar = 100.0f;
-    const auto fov = 60.0f;
-    projection_.setToIdentity();
-    projection_.perspective(fov, aspect, zNear, zFar);
+    mainLayout->addWidget(controlPanel, 1);
+    setCentralWidget(centralWidget);
 }
