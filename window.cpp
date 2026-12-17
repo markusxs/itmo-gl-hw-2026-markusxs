@@ -1,121 +1,79 @@
 #include "window.h"
 
-#include <QLabel>
-#include <iostream>
-
-Window::Window()
+Window::Window(QWidget *parent)
+    : QMainWindow(parent)
 {
-    // Add label for FPS
-    auto* fpsLabel = new QLabel("FPS: 0", this);
-    fpsLabel->setStyleSheet("QLabel { color: white; }");
-    fpsLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
-    fpsLabel->adjustSize();
-    fpsLabel->move(0, 0);
-    fpsLabel->raise();
+    setWindowTitle("ITMO GL HW 2026: Morphing and SSAO");
+    resize(1024, 768);
 
-    connect(this, &Window::fpsUpdated, [fpsLabel](double fps) {
-        fpsLabel->setText(QString("FPS: %1").arg(fps, 0, 'f', 0));
-        fpsLabel->adjustSize();
-    });
-}
+    auto *centralWidget = new QWidget(this);
+    auto *mainLayout = new QHBoxLayout(centralWidget);
+    mainLayout->setContentsMargins(0, 0, 0, 0);
+    mainLayout->setSpacing(6);
+    glWidget = new OpenGLWidget(centralWidget);
+    mainLayout->addWidget(glWidget, 3);
 
-Window::~Window()
-{
-    program_.reset();
-}
+    auto *controlPanel = new QWidget(centralWidget);
+    controlPanel->setFixedWidth(250);
+    auto *layout = new QVBoxLayout(controlPanel);
 
-void Window::onInit()
-{
-    // Configure shaders
-    program_ = std::make_unique<QOpenGLShaderProgram>(this);
-    program_->addShaderFromSourceFile(QOpenGLShader::Vertex, ":/shaders/template.vs");
-    program_->addShaderFromSourceFile(QOpenGLShader::Fragment, ":/shaders/template.fs");
-    if (!program_->link()) {
-        qDebug() << "Ошибка линковки:" << program_->log();
-    }
-    program_->bind();
+    const auto addSlider = [this, layout](const QString &title, int minimum, int maximum,
+                                           int initialValue, auto slot) {
+        auto *label = new QLabel(title, layout->parentWidget());
+        auto *slider = new QSlider(Qt::Horizontal, layout->parentWidget());
+        slider->setRange(minimum, maximum);
+        slider->setValue(initialValue);
+        connect(slider, &QSlider::valueChanged, this, slot);
+        layout->addWidget(label);
+        layout->addWidget(slider);
+        return slider;
+    };
 
-    // models/christmas_village.glb
-    // models/coliseum.glb
-    // models/portal_gun.glb
+    const auto addFloatSlider = [this, layout](const QString &title, int minimum, int maximum,
+                                                int initialValue, float scale, auto slot) {
+        auto *label = new QLabel(title, layout->parentWidget());
+        auto *slider = new QSlider(Qt::Horizontal, layout->parentWidget());
+        slider->setRange(minimum, maximum);
+        slider->setValue(initialValue);
+        connect(slider, &QSlider::valueChanged, this,
+                [slot, scale](int value) { slot(value * scale); });
+        layout->addWidget(label);
+        layout->addWidget(slider);
+        return slider;
+    };
 
-    gltfmodel_ = std::make_unique<GltfModel>();
-    GltfLoader loader = GltfLoader();
-    int result = loader.loadModel(*gltfmodel_, ":/models/portal_gun.glb");
-    if (result != 0) {
-        qDebug() << "Ошибка загрузки модели";
-    }
+    morphSlider = addSlider("Morph factor", 0, 100, 0,
+                            [this](int value) { glWidget->setMorphFactor(value / 100.0f); });
 
-    gltfmodel_->translateToCoordinates(0.0, 0.0, 0.0);
-    gltfmodel_->fitToBoundingBox(1.0, 1.0, 1.0);
-    gltfmodel_->onInit(*program_);
+    layout->addSpacing(16);
+    layout->addWidget(new QLabel("<b>SSAO</b>", controlPanel));
+    sampleSlider = addSlider("Sample count", 8, 64, 32,
+                             [this](int value) { glWidget->setSampleCount(value); });
+    blurSlider = addSlider("Filter radius", 0, 5, 2,
+                           [this](int value) { glWidget->setBlurRadius(value); });
 
-    // Configure uniforms
-    modelUniform_ = program_->uniformLocation("model");
-    viewUniform_ = program_->uniformLocation("view");
-    projectionUniform_ = program_->uniformLocation("projection");
+    layout->addSpacing(16);
+    layout->addWidget(new QLabel("<b>Lighting</b>", controlPanel));
+    dirLightSlider = addFloatSlider("Directional intensity", 0, 20, 10, 0.1f,
+                                    [this](float value) {
+                                        glWidget->setDirLightIntensity(value);
+                                    });
+    spotLightSlider = addFloatSlider("Spotlight intensity", 0, 30, 15, 0.1f,
+                                     [this](float value) {
+                                         glWidget->setSpotLightIntensity(value);
+                                     });
+    spotCutOffSlider = addSlider("Spotlight angle", 5, 45, 12,
+                                 [this](int value) {
+                                     glWidget->setSpotLightCutOff(static_cast<float>(value));
+                                 });
 
-    viewPosUniform_ = program_->uniformLocation("view_pos");
-    lightPosUniform_ = program_->uniformLocation("light_pos");
-    lightColorUniform_ = program_->uniformLocation("light_color");
+    layout->addSpacing(16);
+    ssaoCheckBox = new QCheckBox("Show SSAO buffer", controlPanel);
+    connect(ssaoCheckBox, &QCheckBox::toggled, this,
+            [this](bool enabled) { glWidget->setShowSsaoBuffer(enabled); });
+    layout->addWidget(ssaoCheckBox);
+    layout->addStretch();
 
-    program_->setUniformValue(lightColorUniform_, QVector3D(1.0f, 1.0f, 0.8f));
-
-    // Start timer for animation (if needed)
-    timer_.start();
-
-    // Еnable depth test and face culling
-    glEnable(GL_DEPTH_TEST);
-    glEnable(GL_CULL_FACE);
-
-    // Clear all FBO buffers
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-}
-
-void Window::onRender()
-{
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-    model_.setToIdentity();
-    model_.translate(0, 0, -1.5);
-    model_.rotate(90, 1, 0, 0);
-
-    view_.setToIdentity();
-
-    // Bind shader program
-    program_->bind();
-
-    // Update uniform values
-    program_->setUniformValue(modelUniform_, model_);
-    program_->setUniformValue(viewUniform_, view_);
-    program_->setUniformValue(projectionUniform_, projection_);
-
-    program_->setUniformValue(viewPosUniform_, view_.inverted().column(3).toVector3D());
-
-    if (animated_) {
-        const float absoluteTime = timer_.elapsed() / 1000.0f;
-        float lightXPos_ = std::sin(absoluteTime * 2.0f);
-        program_->setUniformValue(lightPosUniform_, QVector3D(lightXPos_, -0.5f, 0.0f));
-    }
-
-    program_->release();
-
-    gltfmodel_->onRender(*program_);
-
-    if (animated_)
-        update();
-}
-
-void Window::onResize(const size_t width, const size_t height)
-{
-    // Configure viewport
-    glViewport(0, 0, static_cast<GLint>(width), static_cast<GLint>(height));
-
-    // Configure matrix
-    const auto aspect = static_cast<float>(width) / static_cast<float>(height);
-    const auto zNear = 0.1f;
-    const auto zFar = 100.0f;
-    const auto fov = 60.0f;
-    projection_.setToIdentity();
-    projection_.perspective(fov, aspect, zNear, zFar);
+    mainLayout->addWidget(controlPanel, 1);
+    setCentralWidget(centralWidget);
 }
